@@ -103,7 +103,7 @@ async function cargar() {
     const d = await (await fetch('results.json?t=' + Date.now(), { cache: 'no-store' })).json();
     const v = (p) => (p && p.n ? { n: pad(p.n), e: p.e } : null);
     R = { g1: v(d.g1), g2: v(d.g2), g3: v(d.g3), c4: (d.c4 || []).map(v).filter(Boolean), c5: (d.c5 || []).map(v).filter(Boolean),
-      pedrea: new Set((d.pedrea || []).map(pad)), actualizado: d.actualizado, nota: d.nota || '' };
+      pedrea: new Set((typeof d.pedrea === 'string' ? d.pedrea.split(' ').filter(Boolean) : (d.pedrea || [])).map(pad)), actualizado: d.actualizado, nota: d.nota || '' };
   } catch (e) {
     $('estado').textContent = 'No he podido cargar los resultados. Reintento en 30 s.';
   }
