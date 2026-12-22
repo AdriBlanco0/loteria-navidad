@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mis décimos · Lotería de Navidad 2026</title>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--red:#b3122e;--gold:#f2c14e;--ink:#1d1416;--soft:#fff4d6;--line:#eee3e3}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif}
+header{background:var(--red);color:#fff;padding:26px 16px 22px}
+.w{max-width:760px;margin:0 auto}
+h1{font-size:clamp(28px,6vw,44px);line-height:1.05;margin:0 0 6px;font-weight:800}
+#estado{font-size:15px;opacity:.95}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.chip{background:rgba(255,255,255,.16);border-radius:8px;padding:4px 9px;font-size:14px}
+.chip b{font-variant-numeric:tabular-nums;letter-spacing:.5px}
+main{padding:18px 16px 40px}
+textarea{width:100%;height:150px;font:16px/1.4 ui-monospace,Consolas,monospace;padding:10px;border:1px solid #d9c9c9;border-radius:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0 18px}
+button{min-height:44px;background:var(--red);color:#fff;border:0;border-radius:10px;padding:10px 18px;font:700 16px Figtree,system-ui,sans-serif;cursor:pointer}
+button.sec{background:#f1e8e8;color:var(--ink)}
+.small{font-size:13px;color:#6b5b5e}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0;display:grid;grid-template-columns:auto 1fr auto;gap:4px 14px;align-items:start}
+.card.win{background:var(--soft);border-color:#f0d98e}.card.big{background:#ffe08a;border-color:#e0b93a}
+.num{font:800 22px ui-monospace,Consolas,monospace;letter-spacing:1px}
+.nota{font-size:13px;color:#6b5b5e}
+.why{font-size:13px;color:#5b4b4e}
+.amt{font-weight:800;font-size:18px;white-space:nowrap;text-align:right}
+#tot{font-size:18px;margin:14px 0}
+#ok{font-weight:700}
+</style>
+</head>
+<body>
+<header><div class="w">
+  <h1>🎄 Mis décimos</h1>
+  <div id="estado">Cargando resultados…</div>
+  <div class="chips" id="mayores"></div>
+</div></header>
+<main><div class="w">
+  <div id="tot"></div>
+  <div id="lista"></div>
+  <h2 style="font-size:18px;margin:26px 0 6px">Tus números</h2>
+  <p class="small">Uno por línea. Opcional: cuántos décimos y una nota. Ej: <code>12345 x2 con Pepe</code></p>
+  <textarea id="nums" placeholder="12345&#10;67890 x2 con Pepe"></textarea>
+  <div class="row">
+    <button id="guardar">Guardar y comprobar</button>
+    <button class="sec" id="compartir">Copiar enlace con mis números</button>
+    <span id="ok" class="small" aria-live="polite"></span>
+  </div>
+  <p class="small">Se actualiza sola cada 30 segundos (también puedes recargar). Datos sacados de la web oficial de Loterías y Apuestas del Estado. Importes brutos por décimo; los premios de más de 40.000 € pagan un 20 % de lo que pase de esa cifra. Comprueba siempre en el listado oficial antes de cobrar.</p>
+</div></main>
+<script>
+{
+const KEY = 'misDecimosNavidad2026';
+const $ = (id) => document.getElementById(id);
+const pad = (n) => String(n).padStart(5, '0');
+const eur = (x) => x.toLocaleString('es-ES', { maximumFractionDigits: 2, useGrouping: 'always' }) + ' €';
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Números: primero el enlace (#n=...), si no lo guardado
+function inicial() {
+  const m = location.hash.match(/^#n=(.*)$/);
+  if (m) { try { const v = decodeURIComponent(m[1]); localStorage.setItem(KEY, v); history.replaceState(null, '', location.pathname); return v; } catch {} }
+  try { return localStorage.getItem(KEY) || ''; } catch { return ''; }
+}
+$('nums').value = inicial();
+
+function parse() {
+  return $('nums').value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    let m = l.match(/(\d{4,5})/);
+    if (!m) return { error: l };
+    const n = pad(m[1]);
+    const rest = (l.slice(0, m.index) + ' ' + l.slice(m.index + m[1].length));
+    const d = rest.match(/[x×*]\s*(\d+)/i);
+    const nota = rest.replace(/[x×*]\s*\d+/i, '').replace(/[-–✅]/g, ' ').replace(/\s+/g, ' ').trim();
+    return { n, d: d ? +d[1] : 1, nota };
+  });
+}
+
+function premiosDe(n, R) {
+  const out = [];
+  const may = [['1º premio · EL GORDO', R.g1], ['2º premio', R.g2], ['3º premio', R.g3],
+    ...R.c4.map((p) => ['4º premio', p]), ...R.c5.map((p) => ['5º premio', p])];
+  for (const [t, p] of may) if (p && p.n === n) out.push([t, p.e, true]);
+  if (R.pedrea.has(n) && !out.length) out.push(['Pedrea', 100]);
+  const vec = (a, b) => { const x = +a, y = +b; return (x + 1) % 100000 === y || (y + 1) % 100000 === x; };
+  [['1º', R.g1, 2000], ['2º', R.g2, 1250], ['3º', R.g3, 960]].forEach(([t, p, e]) => { if (p && vec(n, p.n)) out.push(['Aproximación al ' + t, e]); });
+  [['1º', R.g1], ['2º', R.g2], ['3º', R.g3], ...R.c4.map((p) => ['4º', p])].forEach(([t, p]) => {
+    if (p && p.n !== n && p.n.slice(0, 3) === n.slice(0, 3)) out.push(['Centena del ' + t + ' (' + p.n.slice(0, 3) + 'xx)', 100]);
+  });
+  [['1º', R.g1], ['2º', R.g2], ['3º', R.g3]].forEach(([t, p]) => {
+    if (p && p.n !== n && p.n.slice(3) === n.slice(3)) out.push(['Termina en ' + p.n.slice(3) + ' (como el ' + t + ')', 100]);
+  });
+  if (R.g1 && R.g1.n !== n && R.g1.n[4] === n[4]) out.push(['Reintegro (termina en ' + n[4] + ')', 20]);
+  return out;
+}
+
+let R = null;
+async function cargar() {
+  try {
+    const d = await (await fetch('results.json?t=' + Date.now(), { cache: 'no-store' })).json();
+    const v = (p) => (p && p.n ? { n: pad(p.n), e: p.e } : null);
+    R = { g1: v(d.g1), g2: v(d.g2), g3: v(d.g3), c4: (d.c4 || []).map(v).filter(Boolean), c5: (d.c5 || []).map(v).filter(Boolean),
+      pedrea: new Set((d.pedrea || []).map(pad)), actualizado: d.actualizado, nota: d.nota || '' };
+  } catch (e) {
+    $('estado').textContent = 'No he podido cargar los resultados. Reintento en 30 s.';
+  }
+  pintar();
+}
+
+function pintar() {
+  if (!R) return;
+  const salidos = [R.g1, R.g2, R.g3].filter(Boolean).length + R.c4.length + R.c5.length;
+  const hora = R.actualizado ? new Date(R.actualizado).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '—';
+  $('estado').innerHTML = `Premios mayores salidos: <b>${salidos}/13</b> · pedrea: <b>${R.pedrea.size}</b> números · datos de las ${hora}` + (R.nota ? '<br>' + esc(R.nota) : '');
+  const chips = [['1º', R.g1], ['2º', R.g2], ['3º', R.g3], ...R.c4.map((p) => ['4º', p]), ...R.c5.map((p) => ['5º', p])].filter((x) => x[1]);
+  $('mayores').innerHTML = chips.map(([t, p]) => `<span class="chip">${t} <b>${p.n}</b></span>`).join('');
+  const items = parse();
+  let total = 0, con = 0;
+  $('lista').innerHTML = items.map((it) => {
+    if (it.error) return `<div class="card"><span class="small" style="grid-column:1/-1">No entiendo esta línea: ${esc(it.error)}</span></div>`;
+    const p = premiosDe(it.n, R);
+    const e = p.reduce((s, x) => s + x[1], 0);
+    total += e * it.d; if (e) con++;
+    const cls = p.some((x) => x[2]) ? 'big' : e ? 'win' : '';
+    const why = p.length ? p.map((x) => `${esc(x[0])}: ${eur(x[1])}`).join('<br>') : 'Nada de momento';
+    return `<div class="card ${cls}"><div><div class="num">${it.n}</div>${it.nota ? `<div class="nota">${esc(it.nota)}</div>` : ''}</div>
+      <div class="why">${why}${it.d > 1 ? `<br>${it.d} décimos` : ''}</div><div class="amt">${eur(e * it.d)}</div></div>`;
+  }).join('');
+  $('tot').innerHTML = items.length ? `<b>${con}</b> de ${items.length} números con premio · total: <b>${eur(total)}</b>` : 'Escribe tus números abajo y pulsa «Guardar y comprobar».';
+}
+
+$('guardar').onclick = () => { try { localStorage.setItem(KEY, $('nums').value); } catch {} pintar(); $('ok').textContent = 'Guardado'; };
+$('compartir').onclick = async () => {
+  const url = location.origin + location.pathname + '#n=' + encodeURIComponent($('nums').value);
+  try { await navigator.clipboard.writeText(url); $('ok').textContent = '¡Enlace copiado! Pásalo por WhatsApp.'; }
+  catch { prompt('Copia este enlace:', url); }
+};
+$('nums').addEventListener('input', () => { $('ok').textContent = ''; });
+cargar();
+setInterval(cargar, 30000);
+}
+</script>
+</body>
+</html>
